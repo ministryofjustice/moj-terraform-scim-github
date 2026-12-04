@@ -1,6 +1,8 @@
 import { expect, describe, jest } from '@jest/globals'
+import { setTimeout } from 'node:timers/promises'
 
 import { handler, scimGitHubToAWSIdentityStore } from './index.js'
+import { IdentityStoreService } from './identityStoreService.js'
 
 const originalEnv = process.env
 
@@ -179,6 +181,112 @@ describe('scimGitHubToAWSIdentityStore', () => {
     process.env = originalEnv
   })
 
+  it('finishes each mutation before starting another request or completing the sync', async () => {
+    const identitystore = createMockIdentitystore({
+      awsGroupsFirst: ['keep-team', 'obsolete-team'],
+      awsGroupsSecond: ['keep-team', 'new-team'],
+      awsUsersFirst: [
+        { name: 'keep-user', userId: 'keep-user-id' },
+        { name: 'obsolete-user', userId: 'obsolete-user-id' },
+      ],
+      awsUsersSecond: [
+        { name: 'keep-user', userId: 'keep-user-id' },
+        { name: 'new-user', userId: 'new-user-id' },
+      ],
+    })
+    const client = createMockIdentitystoreClient({
+      identitystore,
+      listGroupMembershipsFirst: [
+        { userId: 'obsolete-user-id', membershipId: 'obsolete-membership-id' },
+      ],
+    })
+    const send = client.send.getMockImplementation()
+    let activeRequests = 0
+    let maxActiveRequests = 0
+    client.send.mockImplementation(async (command) => {
+      activeRequests++
+      maxActiveRequests = Math.max(maxActiveRequests, activeRequests)
+      try {
+        await setTimeout(10)
+        return await send(command)
+      } finally {
+        activeRequests--
+      }
+    })
+
+    await scimGitHubToAWSIdentityStore({
+      octokit: createMockOctokit({
+        teams: [
+          { slug: 'keep-team', members: ['new-user'] },
+          { slug: 'new-team', members: ['keep-user'] },
+        ],
+      }),
+      identitystore,
+      identitystoreClient: client,
+      gitHubTeamsIgnoreList: [],
+      dryrun: false,
+    })
+    const activeRequestsAtCompletion = activeRequests
+    await setTimeout(20)
+
+    expect(maxActiveRequests).toBe(1)
+    expect(activeRequestsAtCompletion).toBe(0)
+    for (const command of [
+      identitystore.CreateGroupCommand,
+      identitystore.DeleteGroupCommand,
+      identitystore.CreateUserCommand,
+      identitystore.DeleteUserCommand,
+      identitystore.CreateGroupMembershipCommand,
+      identitystore.DeleteGroupMembershipCommand,
+    ]) {
+      expect(client.send).toHaveBeenCalledWith(expect.any(command))
+    }
+  })
+
+  it.each([
+    'createGroup',
+    'deleteGroup',
+    'createUser',
+    'deleteUser',
+    'createGroupMembership',
+    'deleteGroupMembership',
+  ])('fails the sync when %s exhausts its retries', async (method) => {
+    const error = new Error('Identity Store retries exhausted')
+    const mutation = jest
+      .spyOn(IdentityStoreService.prototype, method)
+      .mockRejectedValue(error)
+    const identitystore = createMockIdentitystore({
+      awsGroupsFirst: ['keep-team', 'obsolete-team'],
+      awsGroupsSecond: ['keep-team', 'new-team'],
+      awsUsersFirst: [{ name: 'obsolete-user', userId: 'obsolete-user-id' }],
+      awsUsersSecond: [{ name: 'new-user', userId: 'new-user-id' }],
+    })
+    const client = createMockIdentitystoreClient({
+      identitystore,
+      listGroupMembershipsFirst: [
+        { userId: 'obsolete-user-id', membershipId: 'obsolete-membership-id' },
+      ],
+    })
+    try {
+      await expect(
+        scimGitHubToAWSIdentityStore({
+          octokit: createMockOctokit({
+            teams: [
+              { slug: 'keep-team', members: ['new-user'] },
+              { slug: 'new-team', members: ['new-user'] },
+            ],
+          }),
+          identitystore,
+          identitystoreClient: client,
+          gitHubTeamsIgnoreList: [],
+          dryrun: false,
+        }),
+      ).rejects.toBe(error)
+    } finally {
+      mutation.mockRestore()
+    }
+  })
+
   it('creates users, groups and memberships that exist in GitHub and do not exist in Identity Store', async () => {
     const mockOctokit = createMockOctokit({
       teams: [
@@ -268,6 +376,7 @@ describe('scimGitHubToAWSIdentityStore', () => {
         input: {
           GroupId: 'test-team-0',
           IdentityStoreId: 'test_identity_store_id',
+          MaxResults: 100,
         },
       }),
     )
@@ -281,6 +390,7 @@ describe('scimGitHubToAWSIdentityStore', () => {
         input: {
           GroupId: 'test-team-1',
           IdentityStoreId: 'test_identity_store_id',
+          MaxResults: 100,
         },
       }),
     )
@@ -379,6 +489,7 @@ describe('scimGitHubToAWSIdentityStore', () => {
         input: {
           GroupId: 'test-team-0',
           IdentityStoreId: 'test_identity_store_id',
+          MaxResults: 100,
         },
       }),
     )
@@ -443,6 +554,7 @@ describe('scimGitHubToAWSIdentityStore', () => {
         input: {
           GroupId: 'Test-team-0',
           IdentityStoreId: 'test_identity_store_id',
+          MaxResults: 100,
         },
       }),
     )

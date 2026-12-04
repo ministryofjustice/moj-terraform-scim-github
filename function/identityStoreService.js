@@ -1,3 +1,27 @@
+import { setTimeout } from 'node:timers/promises'
+
+export const paceIdentityStoreRequests = (client) => {
+  let nextRequestAt = 0
+  client.middlewareStack.addRelativeTo(
+    (next) => async (args) => {
+      while (Date.now() < nextRequestAt) {
+        await setTimeout(nextRequestAt - Date.now())
+      }
+      try {
+        return await next(args)
+      } finally {
+        nextRequestAt = Date.now() + 100
+      }
+    },
+    {
+      name: 'paceIdentityStoreRequests',
+      relation: 'after',
+      // Run inside SDK retries so every attempt, including paginator calls, is paced.
+      toMiddleware: 'retryMiddleware',
+    },
+  )
+}
+
 export class IdentityStoreService {
   constructor(identitystoreClient, identitystore, dryrun) {
     this.identitystoreClient = identitystoreClient
@@ -69,6 +93,7 @@ export class IdentityStoreService {
         new this.identitystore.ListGroupMembershipsCommand({
           IdentityStoreId: this.identityStoreId,
           GroupId: groupId,
+          MaxResults: 100,
           ...(response?.NextToken ? { NextToken: response?.NextToken } : {}),
         }),
       )
@@ -90,16 +115,12 @@ export class IdentityStoreService {
       return
     }
     console.log(`creating group ${displayName}`)
-    try {
-      return this.identitystoreClient.send(
-        new this.identitystore.CreateGroupCommand({
-          DisplayName: displayName,
-          IdentityStoreId: this.identityStoreId,
-        }),
-      )
-    } catch (error) {
-      console.error(error)
-    }
+    return this.identitystoreClient.send(
+      new this.identitystore.CreateGroupCommand({
+        DisplayName: displayName,
+        IdentityStoreId: this.identityStoreId,
+      }),
+    )
   }
 
   async createUser(displayName) {
@@ -111,28 +132,24 @@ export class IdentityStoreService {
     }
     console.log(`creating user ${displayName}${this.emailSuffix}`)
     const name = `${displayName}${this.emailSuffix}`
-    try {
-      return this.identitystoreClient.send(
-        new this.identitystore.CreateUserCommand({
-          UserName: name,
-          DisplayName: name,
-          Name: {
-            FamilyName: name,
-            GivenName: name,
+    return this.identitystoreClient.send(
+      new this.identitystore.CreateUserCommand({
+        UserName: name,
+        DisplayName: name,
+        Name: {
+          FamilyName: name,
+          GivenName: name,
+        },
+        Emails: [
+          {
+            Primary: true,
+            Type: 'work',
+            Value: name,
           },
-          Emails: [
-            {
-              Primary: true,
-              Type: 'work',
-              Value: name,
-            },
-          ],
-          IdentityStoreId: this.identityStoreId,
-        }),
-      )
-    } catch (error) {
-      console.error(error)
-    }
+        ],
+        IdentityStoreId: this.identityStoreId,
+      }),
+    )
   }
 
   async createGroupMembership(groupId, userId) {
@@ -145,19 +162,15 @@ export class IdentityStoreService {
     console.log(
       `creating group membership for user ${userId} in group ${groupId}`,
     )
-    try {
-      return this.identitystoreClient.send(
-        new this.identitystore.CreateGroupMembershipCommand({
-          GroupId: groupId,
-          MemberId: {
-            UserId: userId,
-          },
-          IdentityStoreId: this.identityStoreId,
-        }),
-      )
-    } catch (error) {
-      console.error(error)
-    }
+    return this.identitystoreClient.send(
+      new this.identitystore.CreateGroupMembershipCommand({
+        GroupId: groupId,
+        MemberId: {
+          UserId: userId,
+        },
+        IdentityStoreId: this.identityStoreId,
+      }),
+    )
   }
 
   async deleteGroup(groupId, groupName) {
@@ -171,16 +184,12 @@ export class IdentityStoreService {
       return
     }
     console.log(`deleting group ${groupId}`)
-    try {
-      return this.identitystoreClient.send(
-        new this.identitystore.DeleteGroupCommand({
-          GroupId: groupId,
-          IdentityStoreId: this.identityStoreId,
-        }),
-      )
-    } catch (error) {
-      console.error(error)
-    }
+    return this.identitystoreClient.send(
+      new this.identitystore.DeleteGroupCommand({
+        GroupId: groupId,
+        IdentityStoreId: this.identityStoreId,
+      }),
+    )
   }
 
   async deleteUser(userId, emails) {
@@ -199,16 +208,12 @@ export class IdentityStoreService {
       return
     }
     console.log(`deleting user ${userId}`)
-    try {
-      return this.identitystoreClient.send(
-        new this.identitystore.DeleteUserCommand({
-          UserId: userId,
-          IdentityStoreId: this.identityStoreId,
-        }),
-      )
-    } catch (error) {
-      console.error(error)
-    }
+    return this.identitystoreClient.send(
+      new this.identitystore.DeleteUserCommand({
+        UserId: userId,
+        IdentityStoreId: this.identityStoreId,
+      }),
+    )
   }
 
   async deleteGroupMembership(membershipId) {
@@ -217,16 +222,12 @@ export class IdentityStoreService {
       return
     }
     console.log(`deleting membership ${membershipId}`)
-    try {
-      return this.identitystoreClient.send(
-        new this.identitystore.DeleteGroupMembershipCommand({
-          MembershipId: membershipId,
-          IdentityStoreId: this.identityStoreId,
-        }),
-      )
-    } catch (error) {
-      console.error(error)
-    }
+    return this.identitystoreClient.send(
+      new this.identitystore.DeleteGroupMembershipCommand({
+        MembershipId: membershipId,
+        IdentityStoreId: this.identityStoreId,
+      }),
+    )
   }
 
   isEntraIdGroup(groupName) {

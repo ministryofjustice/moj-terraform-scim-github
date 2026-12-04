@@ -50,6 +50,28 @@ module "scim" {
 
 See [MONITORING.md](MONITORING.md) for comprehensive monitoring documentation.
 
+### Identity Store throttling
+
+The function awaits each Identity Store mutation before starting the next
+operation. All Identity Store requests, including paginator pages and SDK retry
+attempts, are paced at a minimum interval of 100 ms within each invocation.
+Membership reads request up to 100 results per page to reduce API calls.
+This keeps a single invocation below the default Identity Store limit of
+[20 transactions per second per API](https://docs.aws.amazon.com/singlesignon/latest/userguide/limits.html#ssothrottlelimits),
+leaving headroom for other callers.
+
+The AWS SDK retains its limit of five total attempts per request, with retry
+backoff. Exhausted retries and other API failures fail the invocation rather
+than allowing reconciliation to continue. Changes already applied are not
+rolled back.
+
+Pacing is per invocation, not shared with other functions or concurrent runs.
+Avoid overlapping manual and scheduled runs, and check for other Identity Store
+traffic if throttling continues. Monitor duration after rollout: pacing adds
+roughly 100 ms per request on a busy run, before API latency and retry backoff,
+and the Lambda timeout remains 300 seconds. A full production run must complete
+within that budget; unit tests cannot establish the production workload size.
+
 <!-- markdownlint-disable MD013 MD034 MD060 -->
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
