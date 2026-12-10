@@ -58,7 +58,7 @@ describe('Identity Store request pacing', () => {
     process.env = originalEnv
   })
 
-  it('spaces every group, user, and membership page by at least 100ms', async () => {
+  it('spaces every group, user, and membership page by at least 60ms', async () => {
     const { client, handle, requestTimes } = createClient([
       { body: { Groups: [], NextToken: 'next-group-page' } },
       { body: { Groups: [] } },
@@ -93,7 +93,7 @@ describe('Identity Store request pacing', () => {
     ])
     expect(handle).toHaveBeenCalledTimes(6)
     for (let i = 1; i < requestTimes.length; i++) {
-      expect(requestTimes[i] - requestTimes[i - 1]).toBeGreaterThanOrEqual(100)
+      expect(requestTimes[i] - requestTimes[i - 1]).toBeGreaterThanOrEqual(60)
     }
     const requests = handle.mock.calls.map(([request]) =>
       JSON.parse(request.body),
@@ -140,7 +140,7 @@ describe('Identity Store request pacing', () => {
 
     expect(handle).toHaveBeenCalledTimes(5)
     for (let i = 1; i < requestTimes.length; i++) {
-      expect(requestTimes[i] - requestTimes[i - 1]).toBeGreaterThanOrEqual(100)
+      expect(requestTimes[i] - requestTimes[i - 1]).toBeGreaterThanOrEqual(60)
     }
     client.destroy()
   })
@@ -165,7 +165,7 @@ describe('Identity Store request pacing', () => {
 
     expect(handle).toHaveBeenCalledTimes(3)
     for (let i = 1; i < requestTimes.length; i++) {
-      expect(requestTimes[i] - requestTimes[i - 1]).toBeGreaterThanOrEqual(100)
+      expect(requestTimes[i] - requestTimes[i - 1]).toBeGreaterThanOrEqual(60)
     }
     client.destroy()
   })

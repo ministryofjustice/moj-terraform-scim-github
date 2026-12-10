@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks'
 import { setTimeout } from 'node:timers/promises'
 
 export const paceIdentityStoreRequests = (client) => {
-  const requestIntervalMs = 110
+  const requestIntervalMs = 65
   let nextRequestAt = 0
   let requestQueue = Promise.resolve()
 
