@@ -53,8 +53,9 @@ See [MONITORING.md](MONITORING.md) for comprehensive monitoring documentation.
 ### Identity Store throttling
 
 The function awaits each Identity Store mutation before starting the next
-operation. All Identity Store requests, including paginator pages and SDK retry
-attempts, are paced at a minimum interval of 100 ms within each invocation.
+operation. Identity Store requests, including paginator pages and SDK retry
+attempts, are paced at a minimum interval of 110 ms within each invocation to
+stay comfortably below the service's throttle limit.
 Membership reads request up to 100 results per page to reduce API calls.
 This keeps a single invocation below the default Identity Store limit of
 [20 transactions per second per API](https://docs.aws.amazon.com/singlesignon/latest/userguide/limits.html#ssothrottlelimits),
@@ -67,10 +68,11 @@ rolled back.
 
 Pacing is per invocation, not shared with other functions or concurrent runs.
 Avoid overlapping manual and scheduled runs, and check for other Identity Store
-traffic if throttling continues. Monitor duration after rollout: pacing adds
-roughly 100 ms per request on a busy run, before API latency and retry backoff,
-and the Lambda timeout remains 300 seconds. A full production run must complete
-within that budget; unit tests cannot establish the production workload size.
+traffic if throttling continues. The interval is measured between request
+starts, so API latency overlaps with pacing; the limiter does not add a fixed
+100 ms after each response. Short requests can still incur up to roughly 110 ms
+of pacing delay each. Monitor duration after rollout: the Lambda timeout remains
+300 seconds, and unit tests cannot establish production workload duration.
 
 <!-- markdownlint-disable MD013 MD034 MD060 -->
 <!-- BEGIN_TF_DOCS -->

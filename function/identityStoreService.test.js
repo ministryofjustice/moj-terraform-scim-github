@@ -7,6 +7,8 @@ import {
   jest,
 } from '@jest/globals'
 import { Buffer } from 'node:buffer'
+import { performance } from 'node:perf_hooks'
+import { setTimeout } from 'node:timers/promises'
 import * as identitystore from '@aws-sdk/client-identitystore'
 import {
   IdentityStoreService,
@@ -15,10 +17,13 @@ import {
 
 const originalEnv = process.env
 
-const createClient = (responses) => {
+const createClient = (responses, requestDelayMs = 0) => {
   const requestTimes = []
   const handle = jest.fn(async () => {
-    requestTimes.push(Date.now())
+    requestTimes.push(performance.now())
+    if (requestDelayMs > 0) {
+      await setTimeout(requestDelayMs)
+    }
     const { statusCode = 200, body } = responses.shift()
     return {
       response: {
@@ -97,6 +102,21 @@ describe('Identity Store request pacing', () => {
     expect(requests[3].NextToken).toBe('next-user-page')
     expect(requests[4].MaxResults).toBe(100)
     expect(requests[5].NextToken).toBe('next-membership-page')
+    client.destroy()
+  })
+
+  it('overlaps request latency with pacing instead of waiting after responses', async () => {
+    const { client, handle, requestTimes } = createClient(
+      [{ body: { GroupId: 'group-1' } }, { body: {} }],
+      150,
+    )
+    const service = new IdentityStoreService(client, identitystore, false)
+
+    await service.createGroup('test-group')
+    await service.deleteGroup('group-1', 'test-group')
+
+    expect(handle).toHaveBeenCalledTimes(2)
+    expect(requestTimes[1] - requestTimes[0]).toBeLessThan(225)
     client.destroy()
   })
 

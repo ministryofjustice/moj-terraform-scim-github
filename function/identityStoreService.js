@@ -1,17 +1,30 @@
+import { performance } from 'node:perf_hooks'
 import { setTimeout } from 'node:timers/promises'
 
 export const paceIdentityStoreRequests = (client) => {
+  const requestIntervalMs = 110
   let nextRequestAt = 0
+  let requestQueue = Promise.resolve()
+
   client.middlewareStack.addRelativeTo(
     (next) => async (args) => {
-      while (Date.now() < nextRequestAt) {
-        await setTimeout(nextRequestAt - Date.now())
-      }
+      let release
+      const previousRequest = requestQueue
+      requestQueue = new Promise((resolve) => {
+        release = resolve
+      })
+
+      await previousRequest
       try {
-        return await next(args)
+        while (performance.now() < nextRequestAt) {
+          await setTimeout(nextRequestAt - performance.now())
+        }
+        nextRequestAt = performance.now() + requestIntervalMs
       } finally {
-        nextRequestAt = Date.now() + 100
+        release()
       }
+
+      return next(args)
     },
     {
       name: 'paceIdentityStoreRequests',
