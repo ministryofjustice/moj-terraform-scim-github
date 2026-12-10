@@ -1,5 +1,8 @@
 import { getGitHubOrganisationTeamsAndMemberships } from './gitHubService.js'
-import { IdentityStoreService } from './identityStoreService.js'
+import {
+  IdentityStoreService,
+  paceIdentityStoreRequests,
+} from './identityStoreService.js'
 import * as identitystore from '@aws-sdk/client-identitystore'
 import { createAppAuth } from '@octokit/auth-app'
 import { Octokit } from '@octokit/core'
@@ -40,6 +43,7 @@ export const handler = async () => {
     region: process.env.SSO_AWS_REGION,
     maxAttempts: 5,
   })
+  paceIdentityStoreRequests(identitystoreClient)
   const dryrun = !process.env.NOT_DRY_RUN || process.env.NOT_DRY_RUN === 'false'
   if (dryrun) {
     console.log('Mode: dry-run (set env var NOT_DRY_RUN to `true` to change)')
@@ -88,10 +92,10 @@ const syncGithubTeamsToIdentityStoreGroups = async (
     await identityStoreService.getIdentityStoreGroups()
   const reconcileGroupsPlan = reconcile(identityStoreGroups, githubTeams)
   for (const group of reconcileGroupsPlan.create) {
-    identityStoreService.createGroup(group.name)
+    await identityStoreService.createGroup(group.name)
   }
   for (const group of reconcileGroupsPlan.delete) {
-    identityStoreService.deleteGroup(group.id, group.name)
+    await identityStoreService.deleteGroup(group.id, group.name)
   }
 }
 
@@ -102,10 +106,10 @@ const syncGithubUsersToIdentityStoreUsers = async (
   const identityStoreUsers = await identityStoreService.getIdentityStoreUsers()
   const reconsileUsersPlan = reconcile(identityStoreUsers, githubUsers)
   for (const user of reconsileUsersPlan.create) {
-    identityStoreService.createUser(user.name)
+    await identityStoreService.createUser(user.name)
   }
   for (const user of reconsileUsersPlan.delete) {
-    identityStoreService.deleteUser(user.id, user.Emails)
+    await identityStoreService.deleteUser(user.id, user.Emails)
   }
 }
 
@@ -154,13 +158,13 @@ const syncGitHubTeamMembershipsToIdentityStoreGroupMemberships = async (
       desiredIdentityStoreMembershipsFromGitHubTeam,
     )
     for (const membership of reconcileGroupMembershipsPlan.create) {
-      identityStoreService.createGroupMembership(
+      await identityStoreService.createGroupMembership(
         membership.group.id,
         membership.id,
       )
     }
     for (const membership of reconcileGroupMembershipsPlan.delete) {
-      identityStoreService.deleteGroupMembership(membership.membershipId)
+      await identityStoreService.deleteGroupMembership(membership.membershipId)
     }
   }
 }

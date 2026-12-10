@@ -26,6 +26,6 @@
     "verbose": true
   },
   "overrides": {
-    "fast-xml-parser": "^5.3.8"
+    "fast-xml-parser": "^5.12.1"
   }
 }
